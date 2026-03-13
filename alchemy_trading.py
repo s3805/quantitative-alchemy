@@ -20,7 +20,7 @@ def generate_alchemy_whitelist(top_n=3):
     - 总市值 > 50亿
     - 0 < PE < 20
     - 非ST股票
-    仅返回PE最低的 top_n 只具备配置价值的股票池（实盘交易中人工补充超过3%的择时因子）
+    仅返回PE最低的 top_n 只具备配置价值的股票池
     """
     print(">>> 步骤 1/3：正在连接东财行情，获取A股基本盘 ...")
     try:
@@ -29,31 +29,64 @@ def generate_alchemy_whitelist(top_n=3):
         print(f"数据获取失败 : {e}")
         return []
 
+    # 打印列名以便调试
+    print(f"获取到 {len(df)} 只股票")
+    print(f"列名: {df.columns.tolist()[:10]}...")
+    
+    # 尝试多种可能的列名
+    pe_col = None
+    for col in df.columns:
+        if '市盈率' in col or 'PE' in col.upper():
+            pe_col = col
+            break
+    
+    mv_col = None
+    for col in df.columns:
+        if '市值' in col or '总市值' in col:
+            mv_col = col
+            break
+    
+    name_col = None
+    for col in df.columns:
+        if '名称' in col or '股票' in col:
+            name_col = col
+            break
+    
+    code_col = None
+    for col in df.columns:
+        if '代码' in col:
+            code_col = col
+            break
+    
+    if not all([pe_col, mv_col, name_col, code_col]):
+        print(f"无法找到所有需要的列。找到的列: {df.columns.tolist()}")
+        return []
+    
     # 数据类型转换
-    df['市盈率-TTM'] = pd.to_numeric(df['市盈率-TTM'], errors='coerce')
-    df['总市值'] = pd.to_numeric(df['总市值'], errors='coerce')
+    df[pe_col] = pd.to_numeric(df[pe_col], errors='coerce')
+    df[mv_col] = pd.to_numeric(df[mv_col], errors='coerce')
     
     # 核心过滤条件
-    cond_mv = df['总市值'] > 50_0000_0000  # 市值 > 50亿
-    cond_pe = (df['市盈率-TTM'] > 0) & (df['市盈率-TTM'] < 20) # 0 < PE < 20
-    cond_not_st = ~df['名称'].str.contains('ST|退市') # 排除ST股票
+    cond_mv = df[mv_col] > 50_0000_0000  # 市值 > 50亿
+    cond_pe = (df[pe_col] > 0) & (df[pe_col] < 20) # 0 < PE < 20
+    cond_not_st = ~df[name_col].str.contains('ST|退市', na=False) # 排除ST股票
     
     whitelist = df[cond_mv & cond_pe & cond_not_st].copy()
     
     # 按 PE 从低到高排序
-    whitelist = whitelist.sort_values(by='市盈率-TTM', ascending=True)
+    whitelist = whitelist.sort_values(by=pe_col, ascending=True)
     
-    # 选取前 N 只具备配置价值的股票池
+    # 选取前 N 只
     pool_df = whitelist.head(top_n)
     
     # 保存到 Excel
     excel_name = "alchemy_stock_pool.xlsx"
-    whitelist[['代码', '名称', '最新价', '市盈率-TTM', '总市值']].to_excel(excel_name, index=False)
+    whitelist[[code_col, name_col, pe_col, mv_col]].to_excel(excel_name, index=False)
     print(f"✓ 全市场选股完成！共选出 {len(whitelist)} 只股票。股票池已保存至 {excel_name}")
-    print(f"✓ 选取PE最低的 {top_n} 只股票进入轮动池：{pool_df['名称'].tolist()}\n")
+    print(f"✓ 选取PE最低的 {top_n} 只股票进入轮动池：{pool_df[name_col].tolist()}\n")
     
     # 返回股票代码列表
-    return pool_df['代码'].astype(str).str.zfill(6).tolist()
+    return pool_df[code_col].astype(str).str.zfill(6).tolist()
 
 # ==============================================================================
 # 模块2：历史K线数据获取
