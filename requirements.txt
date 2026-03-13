@@ -1,0 +1,4 @@
+backtrader
+akshare
+pandas
+openpyxl
